@@ -368,7 +368,7 @@ function speakTop(auto) {
       speechSynthesis.resume(); speechSynthesis.speak(u);
     } catch (e) {} };
     /* iPhone: wait until the microphone has fully let go of the audio, or the voice is silent */
-    if (auto && isIOS) setTimeout(go, 400); else go();
+    if (auto && isIOS) setTimeout(go, 250); else go();
   }
 }
 /* iPhone Safari only lets a page talk if speech was first started by a tap: start a silent one on the mic tap */
@@ -422,7 +422,13 @@ function startBrowserSR() {
     for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' ';
     text = all.replace(/\s+/g, ' ').trim();
     q.value = text; status('Đang nghe… ' + text);
-    clearTimeout(silence); silence = setTimeout(finish, 1500); /* 1.5 s of quiet after speech: done */
+    /* show the answer while she is still talking, and stop sooner when it is already a sure match */
+    let sure = false;
+    const c = cleanSpoken(text);
+    if (c) { const rs = search(c); if (rs.length) { render(rs); sure = rs[0].score >= 0.9; } }
+    const last = e.results[e.results.length - 1];
+    const wait = last && last.isFinal ? 250 : sure ? 700 : 1100;
+    clearTimeout(silence); silence = setTimeout(finish, wait); /* quiet after speech: done */
     clearTimeout(watchdog); watchdog = setTimeout(finish, 12000);
   };
   r.onerror = e => {
