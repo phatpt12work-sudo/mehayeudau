@@ -384,12 +384,37 @@ function wireDict(d) {
 }
 function armStop(ms) { clearTimeout(idle); idle = setTimeout(() => { if (dict && dict.active()) dict.stop().catch(() => {}); }, ms || 4000); }
 
-let rec = null;
+let rec = null, finishRec = null;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const KB_TIP = isIOS ? ' Cách chắc ăn trên iPhone: chạm vào ô tìm kiếm, rồi bấm hình micro ở góc dưới bàn phím để nói.' : '';
 function startBrowserSR() {
-  rec = new SR(); rec.lang = 'vi-VN'; rec.interimResults = true; rec.continuous = false;
-  let fin = '';
-  rec.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript; else tmp += e.results[i][0].transcript; } q.value = (fin + ' ' + tmp).trim(); status('Đang nghe… ' + q.value); };
-  rec.onerror = e => {
+  const r = new SR(); rec = r; r.lang = 'vi-VN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  /* iPhone Safari often never sends a "final" result or never ends by itself: we stop it ourselves */
+  let text = '', done = false, errored = false, silence, watchdog;
+  const finish = () => {
+    if (done) return; done = true;
+    clearTimeout(silence); clearTimeout(watchdog);
+    try { r.abort(); } catch (e) {}
+    if (rec === r) rec = null;
+    finishRec = null;
+    mic.classList.remove('on');
+    if (text.trim()) voiceSearch(text);
+    else if (!errored) status('Chưa nghe thấy tiếng. Bấm micro rồi nói to, gần điện thoại hơn nhé.' + KB_TIP);
+  };
+  finishRec = finish;
+  watchdog = setTimeout(finish, 9000); /* nothing heard in 9 s: give up instead of hanging */
+  r.onaudiostart = () => status('Đang nghe… mẹ nói đi');
+  r.onresult = e => {
+    let all = '';
+    for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' ';
+    text = all.replace(/\s+/g, ' ').trim();
+    q.value = text; status('Đang nghe… ' + text);
+    clearTimeout(silence); silence = setTimeout(finish, 1500); /* 1.5 s of quiet after speech: done */
+    clearTimeout(watchdog); watchdog = setTimeout(finish, 12000);
+  };
+  r.onerror = e => {
+    if (e.error === 'aborted') return;
+    errored = true;
     const m = {
       'not-allowed': inApp ? whyNoMic() : 'Micro đang bị chặn. Bấm biểu tượng ổ khoá (hoặc ⓘ) cạnh địa chỉ trang → Quyền → Micrô → Cho phép, rồi tải lại trang. Trên iPhone: Cài đặt → Safari → Micrô → Cho phép.',
       'service-not-allowed': inApp || iosOther ? whyNoMic() : 'Điện thoại chưa bật nhận giọng nói. Trên Android: cài/bật ứng dụng Google; trên iPhone: Cài đặt → Siri → bật Đọc chính tả (Dictation).',
@@ -398,12 +423,11 @@ function startBrowserSR() {
       'no-speech': 'Chưa nghe thấy tiếng. Bấm micro rồi nói to, gần điện thoại hơn nhé.',
       'language-not-supported': 'Máy chưa hỗ trợ nhận tiếng Việt. Có thể bấm micro trên bàn phím điện thoại để nói.'
     }[e.error];
-    status(m || 'Chưa nghe rõ (' + e.error + '). Bấm micro và nói lại nhé.');
-    fin = '';
+    if (!text.trim()) { status((m || 'Chưa nghe rõ (' + e.error + '). Bấm micro và nói lại nhé.') + (e.error === 'no-speech' ? KB_TIP : '')); finish(); }
   };
-  rec.onend = () => { mic.classList.remove('on'); rec = null; if (fin.trim()) voiceSearch(fin); };
-  mic.classList.add('on'); status('Đang nghe… mẹ nói đi');
-  try { rec.start(); } catch (e) { mic.classList.remove('on'); status('Micro đang bận, thử lại nhé.'); }
+  r.onend = () => setTimeout(finish, 50);
+  mic.classList.add('on'); status('Đang mở micro…');
+  try { r.start(); } catch (e) { done = true; clearTimeout(watchdog); rec = null; finishRec = null; mic.classList.remove('on'); status('Micro đang bận, bấm lại lần nữa nhé.'); }
 }
 mic.addEventListener('click', () => {
   if (tts) tts.stop && tts.stop();
@@ -418,7 +442,8 @@ mic.addEventListener('click', () => {
     return;
   }
   if (!inFrame && (inApp || iosOther)) { status(whyNoMic()); return; }
-  if (SR && !inFrame) { if (rec) { rec.stop(); return; } q.value = ''; startBrowserSR(); return; }
+  /* pressing again while listening: stop now and search what was heard (never stays stuck) */
+  if (SR && !inFrame) { if (rec && finishRec) { finishRec(); return; } q.value = ''; startBrowserSR(); return; }
   status(inFrame ? 'Micro không mở được ở đây. Hãy chạm vào ô tìm kiếm rồi bấm biểu tượng micro trên bàn phím điện thoại để nói.' : whyNoMic());
   q.focus();
 });
