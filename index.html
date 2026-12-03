@@ -286,6 +286,15 @@ cu('dictation').then(d => { dict = d; if (d) wireDict(d); });
 cu('tts').then(t => { tts = t; if (t && lastTop) render(); });
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const inFrame = window.top !== window.self;
+const UA = navigator.userAgent || '';
+const inApp = /Zalo|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Line\/|TikTok|musical_ly|; wv\)/i.test(UA);
+const iOS = /iPhone|iPad|iPod/i.test(UA);
+const iosOther = iOS && /CriOS|FxiOS|EdgiOS|Coc ?Coc/i.test(UA);
+function whyNoMic() {
+  if (inApp) return 'Link đang mở trong Zalo/Messenger nên không dùng được micro. Bấm dấu ⋯ (hoặc ⋮) ở góc trên, chọn "Mở bằng trình duyệt" / "Mở trong Chrome", rồi bấm micro lại.';
+  if (iosOther) return 'Trên iPhone, hãy mở link này bằng Safari để dùng micro.';
+  return 'Trình duyệt này không hỗ trợ micro. Hãy mở link bằng Chrome (Android) hoặc Safari (iPhone). Tạm thời có thể bấm micro trên bàn phím điện thoại để nói.';
+}
 const canSpeak = () => !!tts || (!inFrame && 'speechSynthesis' in window);
 
 const DIG = { 'không': '0', 'linh': '0', 'lẻ': '0', 'một': '1', 'mốt': '1', 'hai': '2', 'ba': '3', 'bốn': '4', 'tư': '4', 'năm': '5', 'lăm': '5', 'sáu': '6', 'bảy': '7', 'bẩy': '7', 'tám': '8', 'chín': '9' };
@@ -352,7 +361,18 @@ function startBrowserSR() {
   rec = new SR(); rec.lang = 'vi-VN'; rec.interimResults = true; rec.continuous = false;
   let fin = '';
   rec.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) fin += e.results[i][0].transcript; else tmp += e.results[i][0].transcript; } q.value = (fin + ' ' + tmp).trim(); status('Đang nghe… ' + q.value); };
-  rec.onerror = e => { status(e.error === 'not-allowed' ? 'Micro chưa được cho phép trong trình duyệt.' : 'Chưa nghe rõ. Bấm micro và nói lại nhé.'); };
+  rec.onerror = e => {
+    const m = {
+      'not-allowed': inApp ? whyNoMic() : 'Micro đang bị chặn. Bấm biểu tượng ổ khoá (hoặc ⓘ) cạnh địa chỉ trang → Quyền → Micrô → Cho phép, rồi tải lại trang. Trên iPhone: Cài đặt → Safari → Micrô → Cho phép.',
+      'service-not-allowed': inApp || iosOther ? whyNoMic() : 'Điện thoại chưa bật nhận giọng nói. Trên Android: cài/bật ứng dụng Google; trên iPhone: Cài đặt → Siri → bật Đọc chính tả (Dictation).',
+      'network': 'Cần có mạng (wifi hoặc 4G) để nhận giọng nói. Kiểm tra mạng rồi bấm lại.',
+      'audio-capture': 'Không mở được micro. Có thể ứng dụng khác (gọi điện, Zalo) đang dùng micro; tắt nó rồi thử lại.',
+      'no-speech': 'Chưa nghe thấy tiếng. Bấm micro rồi nói to, gần điện thoại hơn nhé.',
+      'language-not-supported': 'Máy chưa hỗ trợ nhận tiếng Việt. Có thể bấm micro trên bàn phím điện thoại để nói.'
+    }[e.error];
+    status(m || 'Chưa nghe rõ (' + e.error + '). Bấm micro và nói lại nhé.');
+    fin = '';
+  };
   rec.onend = () => { mic.classList.remove('on'); rec = null; if (fin.trim()) voiceSearch(fin); };
   mic.classList.add('on'); status('Đang nghe… mẹ nói đi');
   try { rec.start(); } catch (e) { mic.classList.remove('on'); status('Micro đang bận, thử lại nhé.'); }
@@ -369,8 +389,9 @@ mic.addEventListener('click', () => {
     });
     return;
   }
+  if (!inFrame && (inApp || iosOther)) { status(whyNoMic()); return; }
   if (SR && !inFrame) { if (rec) { rec.stop(); return; } q.value = ''; startBrowserSR(); return; }
-  status('Micro không mở được ở đây. Hãy chạm vào ô tìm kiếm rồi bấm biểu tượng micro trên bàn phím điện thoại để nói.');
+  status(inFrame ? 'Micro không mở được ở đây. Hãy chạm vào ô tìm kiếm rồi bấm biểu tượng micro trên bàn phím điện thoại để nói.' : whyNoMic());
   q.focus();
 });
 
