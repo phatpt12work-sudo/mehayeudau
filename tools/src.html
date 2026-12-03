@@ -108,10 +108,11 @@ td.r{font-weight:700;color:var(--red);white-space:nowrap}
 const D = JSON.parse(document.getElementById('data').textContent);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const AB = [['thanh pho ho chi minh','hcm'],['tp ho chi minh','hcm'],['ho chi minh','hcm'],['tphcm','hcm'],['sai gon','hcm'],['ha noi','hn'],['viet nam','vn'],['trung uong','tw'],['cong an','ca'],['bo ca','bca'],['quoc phong','qp'],['bo qp','bqp'],['nhan dan','nd'],['toa an nd','tand'],['vien kiem sat nd','vksnd'],['vien ks nd','vksnd'],['vks nd','vksnd'],['toi cao','tc'],['thanh tra chinh phu','ttcp'],['chinh phu','cp'],['uy ban','ub'],['van phong','vp'],['quoc hoi','qh'],['lao dong thuong binh va xa hoi','ldtbxh'],['lao dong thuong binh xa hoi','ldtbxh'],['ldtb va xh','ldtbxh'],['ldtb xh','ldtbxh'],['ld tb xh','ldtbxh'],['ke hoach va dau tu','khdt'],['ke hoach dau tu','khdt'],['kh va dt','khdt'],['kh dt','khdt'],['bkhdt','bo khdt'],['khoa hoc va cong nghe','khcn'],['khoa hoc cong nghe','khcn'],['kh va cn','khcn'],['kh cn','khcn'],['giao duc va dao tao','gddt'],['gd va dt','gddt'],['gd dt','gddt'],['thong tin va truyen thong','tttt'],['tt va tt','tttt'],['tt tt','tttt'],['giao thong van tai','gtvt'],['tai nguyen va moi truong','tnmt'],['tai nguyen moi truong','tnmt'],['ngan hang nha nuoc','nhnn'],['nh nn','nhnn'],['quan khu','qk'],['su doan','sd'],['ban tuyen giao','btg'],['ub kiem tra','ubkt'],['canh sat','cs'],['thanh pho','tp'],['ba ria vung tau','brvt'],['thua thien hue','hue']];
+/* base: no diacritics, no abbreviations (used for places); norm: base + abbreviations (used for agencies) */
+const base = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
+  .replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ' ').trim();
 const norm = s => {
-  let t = ' ' + String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
-    .replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9]+/g, ' ').replace(/\b0+(\d)/g, '$1') + ' ';
-  t = t.replace(/\s+/g, ' ');
+  let t = ' ' + base(s) + ' ';
   for (const [a, b] of AB) t = t.split(' ' + a + ' ').join(' ' + b + ' ');
   return t.trim();
 };
@@ -119,11 +120,14 @@ const STOP = new Set('va cua tai thuoc ve cac so duong o'.split(' '));
 const short = p => p.replace(/^(Tỉnh|TP\.)\s*/, '');
 
 /* provinces: names used as hints in the query */
-const PV = D.provs.map(p => { const n = norm(p).replace(/^(tinh|tp) /, ''); return { name: p, keys: [n] }; });
-PV.forEach(p => { if (p.keys[0] === 'brvt') p.keys.push('vung tau', 'ba ria'); if (p.keys[0] === 'hue') p.keys.push('tt hue'); });
+const PALIAS = { 'ba ria vung tau': ['brvt', 'vung tau', 'ba ria', 'br vt'], 'ho chi minh': ['hcm', 'tphcm', 'tp hcm', 'sai gon'], 'ha noi': ['hn'], 'thua thien hue': ['tt hue'], 'da nang': ['dn'] };
+const PV = D.provs.map(p => { const n = base(p).replace(/^(tinh|tp|thanh pho) /, ''); return { name: p, keys: [n].concat(PALIAS[n] || []) }; });
+/* old province -> new provinces, new province -> old provinces (from the ward list) */
+const MERGE_TO = PV.map(() => new Set()), MERGE_FROM = PV.map(() => new Set());
+D.wards.forEach(([, o, p]) => { if (o !== p) { MERGE_TO[o].add(p); MERGE_FROM[p].add(o); } });
 
 /* wards */
-const W = D.wards.map(([w0, o, p]) => { const w = w0.normalize('NFC'), nw = norm(w); return { w, o, p, t: /^dac khu /.test(nw) ? 'dk' : nw[0], n: nw.replace(/^(p|x|dac khu) /, '') }; });
+const W = D.wards.map(([w0, o, p]) => { const w = w0.normalize('NFC'), nw = base(w); return { w, o, p, t: /^dac khu /.test(nw) ? 'dk' : nw[0], n: nw.replace(/^(p|x|dac khu) /, '') }; });
 /* which kind of unit the query names just before a ward name: p = phường, x = xã, dk = đặc khu */
 const PRE = [[' phuong ', 'p'], [' p ', 'p'], [' xa ', 'x'], [' x ', 'x'], [' dac khu ', 'dk']];
 const typeBefore = (q, n) => { for (const [pre, t] of PRE) if (q.includes(pre + n + ' ')) return t; return ''; };
@@ -209,12 +213,35 @@ function wardRes(x, score) {
   return { kind: 'Xã / phường', route: short(old), title: x.w + ', ' + short(now), sub: old === now ? 'Không đổi tỉnh' : 'Trước sáp nhập thuộc ' + old + ' · nay thuộc ' + now, score };
 }
 
+/* a province name typed alone ("bà rịa vũng tàu", "tỉnh bình dương", "sài gòn") */
+const HAS_OLD = PV.map(() => false);
+D.wards.forEach(([, o]) => { HAS_OLD[o] = true; });
+function provRes(i, score) {
+  const p = PV[i], to = [...MERGE_TO[i]], from = [...MERGE_FROM[i]];
+  let route = short(p.name), sub;
+  if (!HAS_OLD[i] && from.length === 1) { route = short(PV[from[0]].name); sub = 'Tỉnh mới, trước sáp nhập là ' + PV[from[0]].name + '. Gõ thêm tên xã/phường cho chắc.'; }
+  else if (from.length) sub = 'Tỉnh này đã nhận thêm ' + from.map(f => short(PV[f].name)).join(', ') + ': nếu xã/phường thuộc vùng đó thì đi theo tỉnh cũ. Gõ thêm tên xã/phường cho chắc.';
+  else if (to.length) sub = 'Tỉnh cũ, nay thuộc ' + to.map(t => PV[t].name).join(', ') + '. Thư ghi tỉnh cũ đi đường thư ' + route + '.';
+  else sub = 'Gõ thêm tên xã/phường cho chắc.';
+  return { kind: 'Tỉnh / thành', route, title: p.name, sub, score };
+}
+function findProvinces(bq, wardsFound) {
+  const core = bq.replace(/^(duong thu|gui|di|ve) /, '').replace(/^(tinh|tp|thanh pho) /, '').trim();
+  const out = [];
+  PV.forEach((p, i) => { if (p.keys.includes(core)) out.push(provRes(i, 0.86)); });
+  if (out.length || wardsFound) return out;
+  /* an address we cannot place exactly, but it names a province: offer that province, low score */
+  const q = ' ' + bq + ' ';
+  PV.forEach((p, i) => { if (p.keys.some(k => k.length >= 3 && q.includes(' ' + k + ' '))) out.push(provRes(i, 0.6)); });
+  return out;
+}
+
 function search(raw) {
-  const qn = norm(raw);
+  const qn = norm(raw), bq = base(raw);
   if (!qn) return [];
   let all = findCodes(raw);
   for (const c of all.slice()) if (c.hint) findAgencies(norm(c.hint)).slice(0, 3).forEach(a => all.push({ ...a, score: a.score * (c.route === 'Chưa ghi' ? 0.45 : 0.8), sub: (a.sub ? a.sub + ' · ' : '') + 'gợi ý theo tên ghi kèm mã' }));
-  if (!isCode(raw)) all = all.concat(findAgencies(qn), findWards(qn, raw));
+  if (!isCode(raw)) { const ws = findWards(bq, raw); all = all.concat(findAgencies(qn), ws, findProvinces(bq, ws.some(w => w.score >= 0.7))); }
   const seen = new Set();
   return all.sort((a, b) => b.score - a.score).filter(r => { const k = r.kind + r.title + r.route; if (seen.has(k)) return false; seen.add(k); return true; });
 }
