@@ -13,12 +13,13 @@
    COLOUR postal yellow band, paper white ground, ink black, stamp red accent
    TYPE Be Vietnam Pro 800 for the route, Be Vietnam Pro for text
    LAYOUT yellow search band on top, tag under it, other matches as a ruled list; phone: same order, one column */
-:root{color-scheme:light dark;--bg:light-dark(#fbf8f1,#14130f);--ink:light-dark(#1b1a16,#f3efe4);--mute:light-dark(#5f5a4e,#b6ae9c);--band:light-dark(#f4c430,#3a2f0c);--bandink:light-dark(#1b1a16,#ffe48a);--card:light-dark(#ffffff,#1f1d17);--line:light-dark(#e4dccb,#37332a);--red:light-dark(#c62f1d,#ff7a63);--redbg:light-dark(#fdece8,#3a1a14);--chip:light-dark(#fff6d6,#2a2414)}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+/* plain custom properties (no light-dark()/color-mix()) so older iPhone Safari keeps every colour */
+:root{color-scheme:light;--bg:#fbf8f1;--ink:#1b1a16;--mute:#5f5a4e;--band:#f4c430;--bandink:#1b1a16;--card:#ffffff;--line:#e4dccb;--red:#c62f1d;--redbg:#fdece8;--chip:#fff6d6;--chipline:rgba(27,26,22,.3);--glow:rgba(198,47,29,.35)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#14130f;--ink:#f3efe4;--mute:#b6ae9c;--band:#3a2f0c;--bandink:#ffe48a;--card:#1f1d17;--line:#37332a;--red:#ff7a63;--redbg:#3a1a14;--chip:#2a2414;--chipline:rgba(255,228,138,.3);--glow:rgba(255,122,99,.35)}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#14130f;--ink:#f3efe4;--mute:#b6ae9c;--band:#3a2f0c;--bandink:#ffe48a;--card:#1f1d17;--line:#37332a;--red:#ff7a63;--redbg:#3a1a14;--chip:#2a2414;--chipline:rgba(255,228,138,.3);--glow:rgba(255,122,99,.35)}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:17px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:hidden}
 .wrap{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 header{background:var(--band);color:var(--bandink);padding:22px 0 18px}
 h1{font-size:clamp(28px,6vw,38px);line-height:1.05;letter-spacing:-.02em;margin:0 0 4px;font-weight:800}
@@ -32,10 +33,10 @@ button{font:inherit;cursor:pointer;color:inherit}
 .mic.on{background:var(--ink);color:var(--bg)}
 .vs{margin:10px 0 0;font-weight:700;font-size:17px}
 .say{float:right;border:2px solid var(--ink);background:var(--card);color:var(--ink);border-radius:10px;padding:6px 12px;font-size:15px;font-weight:700;min-height:44px}
-@media(prefers-reduced-motion:no-preference){.mic.on{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--red) 35%,transparent)}}}
+@media(prefers-reduced-motion:no-preference){.mic.on{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 8px var(--glow)}}}
 #clear:focus-visible,.mic:focus-visible,.say:focus-visible,.chip:focus-visible,.tab:focus-visible,.alt:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.chip{border:1px solid color-mix(in srgb,var(--bandink) 35%,transparent);background:var(--chip);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:15px;min-height:40px}
+.chip{border:1px solid var(--chipline);background:var(--chip);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:15px;min-height:40px}
 .tabs{display:flex;gap:6px;margin:18px 0 0}
 .tab{flex:1;border:0;border-bottom:3px solid transparent;background:none;padding:12px 6px;font-weight:700;font-size:16px;color:var(--mute);min-height:48px}
 .tab[aria-selected=true]{color:var(--ink);border-color:var(--red)}
@@ -105,7 +106,7 @@ td.r{font-weight:700;color:var(--red);white-space:nowrap}
 <script>
 {
 const D = JSON.parse(document.getElementById('data').textContent);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const AB = [['thanh pho ho chi minh','hcm'],['tp ho chi minh','hcm'],['ho chi minh','hcm'],['tphcm','hcm'],['sai gon','hcm'],['ha noi','hn'],['viet nam','vn'],['trung uong','tw'],['cong an','ca'],['bo ca','bca'],['quoc phong','qp'],['bo qp','bqp'],['nhan dan','nd'],['toa an nd','tand'],['vien kiem sat nd','vksnd'],['vien ks nd','vksnd'],['vks nd','vksnd'],['toi cao','tc'],['thanh tra chinh phu','ttcp'],['chinh phu','cp'],['uy ban','ub'],['van phong','vp'],['quoc hoi','qh'],['lao dong thuong binh va xa hoi','ldtbxh'],['lao dong thuong binh xa hoi','ldtbxh'],['ldtb va xh','ldtbxh'],['ldtb xh','ldtbxh'],['ld tb xh','ldtbxh'],['ke hoach va dau tu','khdt'],['ke hoach dau tu','khdt'],['kh va dt','khdt'],['kh dt','khdt'],['bkhdt','bo khdt'],['khoa hoc va cong nghe','khcn'],['khoa hoc cong nghe','khcn'],['kh va cn','khcn'],['kh cn','khcn'],['giao duc va dao tao','gddt'],['gd va dt','gddt'],['gd dt','gddt'],['thong tin va truyen thong','tttt'],['tt va tt','tttt'],['tt tt','tttt'],['giao thong van tai','gtvt'],['tai nguyen va moi truong','tnmt'],['tai nguyen moi truong','tnmt'],['ngan hang nha nuoc','nhnn'],['nh nn','nhnn'],['quan khu','qk'],['su doan','sd'],['ban tuyen giao','btg'],['ub kiem tra','ubkt'],['canh sat','cs'],['thanh pho','tp'],['ba ria vung tau','brvt'],['thua thien hue','hue']];
 const norm = s => {
   let t = ' ' + String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
