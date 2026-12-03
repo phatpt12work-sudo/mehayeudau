@@ -361,8 +361,21 @@ function speakTop(auto) {
   if (!text) return;
   if (tts) { tts.speak(text, { language: 'vi' }).catch(() => {}); return; }
   if (!inFrame && 'speechSynthesis' in window) {
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'vi-VN'; const v = speechSynthesis.getVoices().find(x => /^vi/i.test(x.lang)); if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {}
+    const go = () => { try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'vi-VN'; u.rate = 0.95;
+      const v = speechSynthesis.getVoices().find(x => /^vi/i.test(x.lang)); if (v) u.voice = v;
+      speechSynthesis.resume(); speechSynthesis.speak(u);
+    } catch (e) {} };
+    /* iPhone: wait until the microphone has fully let go of the audio, or the voice is silent */
+    if (auto && isIOS) setTimeout(go, 400); else go();
   }
+}
+/* iPhone Safari only lets a page talk if speech was first started by a tap: start a silent one on the mic tap */
+let ttsUnlocked = false;
+function unlockTTS() {
+  if (ttsUnlocked || inFrame || !('speechSynthesis' in window)) return;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'vi-VN'; speechSynthesis.speak(u); ttsUnlocked = true; } catch (e) {}
 }
 out.addEventListener('click', e => { if (e.target.closest('#say')) speakTop(false); });
 
@@ -431,6 +444,7 @@ function startBrowserSR() {
 }
 mic.addEventListener('click', () => {
   if (tts) tts.stop && tts.stop();
+  unlockTTS();
   if (dict) {
     if (dict.active()) { dict.stop().catch(() => {}); return; }
     heard = ''; q.value = '';
