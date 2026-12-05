@@ -81,7 +81,6 @@ td.r{font-weight:700;color:var(--red);white-space:nowrap}
       <button id="clear" type="button" aria-label="Xoá">Xoá</button>
     </form>
     <p class="vs" id="vs" hidden></p>
-    <div class="chips" id="chips"></div>
     <div class="tabs" role="tablist">
       <button class="tab" id="t1" role="tab" aria-selected="true">Tra cứu</button>
       <button class="tab" id="t2" role="tab" aria-selected="false">Danh sách theo tỉnh</button>
@@ -270,8 +269,8 @@ let recent = [];
 try { recent = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { recent = []; }
 const EX = ['P. An Lộc, Đồng Nai', 'Sư đoàn 330 quân khu 9', 'cục v04 bộ công an', 'X. Phú Hữu', 'Trường Cao Đẳng Tây Đô'];
 function chips() {
-  const list = recent.length ? recent : EX;
-  $('chips').innerHTML = list.slice(0, 6).map(t => '<button type="button" class="chip">' + esc(t) + '</button>').join('');
+
+  /* recent-search buttons removed to keep the screen simple (searches are still remembered) */
 }
 function remember() {
   const v = q.value.trim(); if (v.length < 3) return;
@@ -284,7 +283,6 @@ q.addEventListener('input', () => { render(); clearTimeout(tmr); tmr = setTimeou
 q.addEventListener('focus', () => q.select());
 $('form').addEventListener('submit', e => { e.preventDefault(); remember(); q.blur(); });
 $('clear').addEventListener('click', () => { q.value = ''; render(); q.focus(); });
-$('chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; show(1); q.value = b.textContent; render(); });
 
 /* browse by province */
 const newProvs = [...new Set(D.wards.map(w => w[2]))].sort((a, b) => D.provs[a].localeCompare(D.provs[b], 'vi'));
@@ -353,12 +351,12 @@ function voiceSearch(text) {
   speakTop(true);
   freshMicLater();
 }
-/* Some iPhones (older iOS) only let the page use the microphone for the FIRST question after it opens.
-   Once we have seen that happen on this phone, we quietly reopen the page after each spoken answer
-   (the answer stays on screen), so every tap on the mic is again a "first" one. */
+/* Some iPhones only hear the FIRST question after the page opens: later ones show "listening" but
+   never get any words. So on iPhone we quietly reopen the page after each spoken answer (the answer
+   stays on screen), and every tap on the mic is again a "first" one. */
 const FRESH_KEY = 'duongthu-fresh-mic', NOTE_KEY = 'duongthu-note';
-let freshTimer = null;
-function needFresh() { try { return isIOS && localStorage.getItem(FRESH_KEY) === '1'; } catch (e) { return false; } }
+let freshTimer = null, freshPending = false, srSessions = 0;
+function needFresh() { return isIOS; }
 function reopenPage(note) { try { sessionStorage.setItem(NOTE_KEY, note || ''); } catch (e) {} location.reload(); }
 function freshMicLater() {
   if (!needFresh()) return;
@@ -369,6 +367,7 @@ function freshMicLater() {
     if (waited < 900 || (talking && waited < 8000) || (recBusy && waited < 3000)) { freshTimer = setTimeout(tick, 300); return; }
     reopenPage('');
   };
+  freshPending = true;
   clearTimeout(freshTimer); freshTimer = setTimeout(tick, 300);
 }
 function speakText() {
@@ -430,7 +429,7 @@ function startBrowserSR() {
   let text = '', done = false, errored = false, opened = false, silence, watchdog, openDog;
   const finish = () => {
     if (done) return; done = true;
-    clearTimeout(silence); clearTimeout(watchdog); clearTimeout(openDog);
+    clearTimeout(silence); clearTimeout(watchdog); clearTimeout(openDog); clearTimeout(deafDog);
     try { r.stop(); } catch (e) {}
     if (rec === r) rec = null;
     finishRec = null;
@@ -450,10 +449,20 @@ function startBrowserSR() {
     status('Micro chưa mở được. Bấm micro lần nữa nhé.' + KB_TIP); finish(); micIdle();
   }, isIOS ? 2500 : 4000);
   watchdog = setTimeout(finish, 10000); /* nothing heard in 10 s: give up instead of hanging */
-  r.onstart = r.onaudiostart = () => { if (done) return; opened = true; status('Đang nghe… mẹ nói đi'); };
+  srSessions++;
+  let heardAny = false, deafDog;
+  r.onstart = r.onaudiostart = () => {
+    if (done) return; opened = true; status('Đang nghe… mẹ nói đi');
+    /* iPhone, not the first question since the page opened: if no word arrives in 5 s, the mic is "deaf" — reopen the page */
+    if (isIOS && srSessions > 1 && !deafDog) deafDog = setTimeout(() => {
+      if (heardAny || done) return;
+      done = true; clearTimeout(watchdog); clearTimeout(silence); try { r.abort(); } catch (e) {}
+      mic.classList.remove('on'); status('Đang làm mới micro…'); reopenPage('mic');
+    }, 5000);
+  };
   r.onresult = e => {
     if (done) return;
-    opened = true;
+    opened = true; heardAny = true;
     let all = '';
     for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' ';
     text = all.replace(/\s+/g, ' ').trim();
@@ -507,7 +516,8 @@ mic.addEventListener('click', () => {
   if (!inFrame && (inApp || iosOther)) { status(whyNoMic()); return; }
   /* pressing again while listening: stop now and search what was heard (never stays stuck) */
   if (SR && !inFrame) {
-    clearTimeout(freshTimer); /* she tapped before the page reopened: try right away */
+    /* she tapped while the page was about to reopen: reopen now, then one more tap works */
+    if (freshPending) { clearTimeout(freshTimer); try { speechSynthesis.cancel(); } catch (e) {} status('Đang làm mới micro…'); reopenPage('mic'); return; }
     if (rec && finishRec) { finishRec(); return; }
     /* the voice may still be reading the last answer: silence it so the microphone is free */
     try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
