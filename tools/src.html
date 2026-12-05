@@ -368,7 +368,7 @@ function speakTop(auto) {
       speechSynthesis.resume(); speechSynthesis.speak(u);
     } catch (e) {} };
     /* iPhone: wait until the microphone has fully let go of the audio, or the voice is silent */
-    if (auto && isIOS) setTimeout(go, 250); else go();
+    if (auto) whenMicIdle(() => setTimeout(go, isIOS ? 200 : 0)); else go();
   }
 }
 /* iPhone Safari only lets a page talk if speech was first started by a tap: start a silent one on the mic tap */
@@ -400,14 +400,19 @@ function armStop(ms) { clearTimeout(idle); idle = setTimeout(() => { if (dict &&
 let rec = null, finishRec = null;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const KB_TIP = isIOS ? ' Cách chắc ăn trên iPhone: chạm vào ô tìm kiếm, rồi bấm hình micro ở góc dưới bàn phím để nói.' : '';
+/* iPhone Safari: one recognizer is reused for every question (a new one after the first often never starts),
+   and the next question waits until the last one has really let go of the microphone */
+let recog = null, recBusy = false, afterIdle = [];
+function micIdle() { recBusy = false; const fns = afterIdle; afterIdle = []; fns.forEach(f => f()); }
+function whenMicIdle(fn) { if (!recBusy) fn(); else { afterIdle.push(fn); setTimeout(() => { if (recBusy) { recBusy = false; micIdle(); } }, 1200); } }
 function startBrowserSR() {
-  const r = new SR(); rec = r; r.lang = 'vi-VN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  /* iPhone Safari often never sends a "final" result or never ends by itself: we stop it ourselves */
-  let text = '', done = false, errored = false, silence, watchdog;
+  if (!recog) { recog = new SR(); recog.lang = 'vi-VN'; recog.interimResults = true; recog.continuous = false; recog.maxAlternatives = 1; }
+  const r = recog; rec = r; recBusy = true;
+  let text = '', done = false, errored = false, opened = false, silence, watchdog, openDog;
   const finish = () => {
     if (done) return; done = true;
-    clearTimeout(silence); clearTimeout(watchdog);
-    try { r.abort(); } catch (e) {}
+    clearTimeout(silence); clearTimeout(watchdog); clearTimeout(openDog);
+    try { r.stop(); } catch (e) {}
     if (rec === r) rec = null;
     finishRec = null;
     mic.classList.remove('on');
@@ -415,9 +420,13 @@ function startBrowserSR() {
     else if (!errored) status('Chưa nghe thấy tiếng. Bấm micro rồi nói to, gần điện thoại hơn nhé.' + KB_TIP);
   };
   finishRec = finish;
-  watchdog = setTimeout(finish, 9000); /* nothing heard in 9 s: give up instead of hanging */
-  r.onaudiostart = () => status('Đang nghe… mẹ nói đi');
+  /* the microphone never opened (iPhone sometimes ignores start): throw this recognizer away so the next tap gets a fresh one */
+  openDog = setTimeout(() => { if (opened || done) return; try { r.abort(); } catch (e) {} if (recog === r) recog = null; errored = true; status('Micro chưa mở được. Bấm micro lần nữa nhé.' + KB_TIP); finish(); micIdle(); }, 4000);
+  watchdog = setTimeout(finish, 10000); /* nothing heard in 10 s: give up instead of hanging */
+  r.onstart = r.onaudiostart = () => { if (done) return; opened = true; status('Đang nghe… mẹ nói đi'); };
   r.onresult = e => {
+    if (done) return;
+    opened = true;
     let all = '';
     for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + ' ';
     text = all.replace(/\s+/g, ' ').trim();
@@ -432,7 +441,7 @@ function startBrowserSR() {
     clearTimeout(watchdog); watchdog = setTimeout(finish, 12000);
   };
   r.onerror = e => {
-    if (e.error === 'aborted') return;
+    if (done || e.error === 'aborted') return;
     errored = true;
     const m = {
       'not-allowed': inApp ? whyNoMic() : 'Micro đang bị chặn. Bấm biểu tượng ổ khoá (hoặc ⓘ) cạnh địa chỉ trang → Quyền → Micrô → Cho phép, rồi tải lại trang. Trên iPhone: Cài đặt → Safari → Micrô → Cho phép.',
@@ -444,9 +453,16 @@ function startBrowserSR() {
     }[e.error];
     if (!text.trim()) { status((m || 'Chưa nghe rõ (' + e.error + '). Bấm micro và nói lại nhé.') + (e.error === 'no-speech' ? KB_TIP : '')); finish(); }
   };
-  r.onend = () => setTimeout(finish, 50);
+  r.onend = () => { if (recog === r || !recog) { finish(); micIdle(); } };
   mic.classList.add('on'); status('Đang mở micro…');
-  try { r.start(); } catch (e) { done = true; clearTimeout(watchdog); rec = null; finishRec = null; mic.classList.remove('on'); status('Micro đang bận, bấm lại lần nữa nhé.'); }
+  try { r.start(); }
+  catch (e) {
+    /* still busy from the last question: drop it and start a brand-new recognizer right away */
+    try { r.abort(); } catch (e2) {}
+    recog = null; done = true; clearTimeout(watchdog); clearTimeout(openDog); rec = null; finishRec = null; recBusy = false;
+    if (!startBrowserSR._retry) { startBrowserSR._retry = true; startBrowserSR(); startBrowserSR._retry = false; return; }
+    mic.classList.remove('on'); status('Micro đang bận, bấm lại lần nữa nhé.');
+  }
 }
 mic.addEventListener('click', () => {
   if (tts) tts.stop && tts.stop();
@@ -463,7 +479,14 @@ mic.addEventListener('click', () => {
   }
   if (!inFrame && (inApp || iosOther)) { status(whyNoMic()); return; }
   /* pressing again while listening: stop now and search what was heard (never stays stuck) */
-  if (SR && !inFrame) { if (rec && finishRec) { finishRec(); return; } q.value = ''; startBrowserSR(); return; }
+  if (SR && !inFrame) {
+    if (rec && finishRec) { finishRec(); return; }
+    /* the voice may still be reading the last answer: silence it so the microphone is free */
+    try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
+    /* tapped again before the last question fully closed: drop it and use a fresh recognizer */
+    if (recBusy) { try { recog && recog.abort(); } catch (e) {} recog = null; recBusy = false; afterIdle = []; }
+    q.value = ''; startBrowserSR(); return;
+  }
   status(inFrame ? 'Micro không mở được ở đây. Hãy chạm vào ô tìm kiếm rồi bấm biểu tượng micro trên bàn phím điện thoại để nói.' : whyNoMic());
   q.focus();
 });
