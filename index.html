@@ -351,6 +351,25 @@ function voiceSearch(text) {
   q.value = best; show(1); render(rs); remember();
   status('');
   speakTop(true);
+  freshMicLater();
+}
+/* Some iPhones (older iOS) only let the page use the microphone for the FIRST question after it opens.
+   Once we have seen that happen on this phone, we quietly reopen the page after each spoken answer
+   (the answer stays on screen), so every tap on the mic is again a "first" one. */
+const FRESH_KEY = 'duongthu-fresh-mic', NOTE_KEY = 'duongthu-note';
+let freshTimer = null;
+function needFresh() { try { return isIOS && localStorage.getItem(FRESH_KEY) === '1'; } catch (e) { return false; } }
+function reopenPage(note) { try { sessionStorage.setItem(NOTE_KEY, note || ''); } catch (e) {} location.reload(); }
+function freshMicLater() {
+  if (!needFresh()) return;
+  let waited = 0;
+  const tick = () => {
+    waited += 300;
+    const talking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+    if (waited < 900 || (talking && waited < 8000) || (recBusy && waited < 3000)) { freshTimer = setTimeout(tick, 300); return; }
+    reopenPage('');
+  };
+  clearTimeout(freshTimer); freshTimer = setTimeout(tick, 300);
 }
 function speakText() {
   if (!lastTop) return 'Chưa tìm thấy. Mẹ thử nói lại tên xã phường hoặc tên cơ quan.';
@@ -421,7 +440,15 @@ function startBrowserSR() {
   };
   finishRec = finish;
   /* the microphone never opened (iPhone sometimes ignores start): throw this recognizer away so the next tap gets a fresh one */
-  openDog = setTimeout(() => { if (opened || done) return; try { r.abort(); } catch (e) {} if (recog === r) recog = null; errored = true; status('Micro chưa mở được. Bấm micro lần nữa nhé.' + KB_TIP); finish(); micIdle(); }, 4000);
+  openDog = setTimeout(() => {
+    if (opened || done) return;
+    try { r.abort(); } catch (e) {}
+    if (recog === r) recog = null;
+    errored = true;
+    /* iPhone: the mic only works right after the page opens. Remember that, and reopen the page now */
+    if (isIOS) { try { localStorage.setItem(FRESH_KEY, '1'); } catch (e) {} done = true; clearTimeout(watchdog); mic.classList.remove('on'); status('Đang làm mới micro…'); reopenPage('mic'); return; }
+    status('Micro chưa mở được. Bấm micro lần nữa nhé.' + KB_TIP); finish(); micIdle();
+  }, isIOS ? 2500 : 4000);
   watchdog = setTimeout(finish, 10000); /* nothing heard in 10 s: give up instead of hanging */
   r.onstart = r.onaudiostart = () => { if (done) return; opened = true; status('Đang nghe… mẹ nói đi'); };
   r.onresult = e => {
@@ -480,6 +507,7 @@ mic.addEventListener('click', () => {
   if (!inFrame && (inApp || iosOther)) { status(whyNoMic()); return; }
   /* pressing again while listening: stop now and search what was heard (never stays stuck) */
   if (SR && !inFrame) {
+    clearTimeout(freshTimer); /* she tapped before the page reopened: try right away */
     if (rec && finishRec) { finishRec(); return; }
     /* the voice may still be reading the last answer: silence it so the microphone is free */
     try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
@@ -494,6 +522,7 @@ mic.addEventListener('click', () => {
 q.value = recent[0] || EX[0];
 chips();
 render();
+try { if (sessionStorage.getItem(NOTE_KEY) === 'mic') status('Micro đã sẵn sàng. Mẹ bấm nút micro rồi nói lại nhé.'); sessionStorage.removeItem(NOTE_KEY); } catch (e) {}
 }
 </script>
 </body>
