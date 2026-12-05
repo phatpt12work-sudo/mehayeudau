@@ -13,6 +13,12 @@ Có thể gõ không dấu, viết tắt (bca, qk9, tw, hcm), phân biệt **xã
 
 Mở `index.html` bằng trình duyệt. Toàn bộ dữ liệu nằm sẵn trong file, không cần mạng (trừ phần nhận giọng nói).
 
+## Đưa ra màn hình chính (dùng như app)
+
+Trên iPhone: mở link bằng **Safari** → nút **Chia sẻ** → **Thêm vào MH chính** → **Thêm**. Biểu tượng "Đường thư" hiện trên màn hình chính, bấm vào là mở toàn màn hình.
+
+Trên Android (Chrome): menu **⋮** → **Thêm vào màn hình chính**.
+
 ## Cập nhật dữ liệu khi quy tắc thay đổi
 
 1. Sửa file Excel (giữ nguyên thứ tự và cấu trúc các sheet).
